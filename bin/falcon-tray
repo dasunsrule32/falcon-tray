@@ -32,9 +32,21 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 UNIT = "falcon-sensor.service"
 POLL_SECONDS = 20
 
-ICON_ON = "security-high"
-ICON_OFF = "security-low"
-ICON_BUSY = "security-medium"
+ICON_NAMES = ("falcon-tray-on", "falcon-tray-off", "falcon-tray-busy")
+# Bundled icons: next to the repo checkout (data/icons) or where install.sh puts them.
+ICON_DIRS = (
+    Path(__file__).resolve().parent.parent / "data" / "icons",
+    Path(GLib.get_user_data_dir()) / "falcon-tray" / "icons",
+)
+ICON_DIR = next(
+    (d for d in ICON_DIRS if all((d / f"{n}.svg").is_file() for n in ICON_NAMES)), None
+)
+if ICON_DIR:
+    ICON_ON, ICON_OFF, ICON_BUSY = ICON_NAMES
+    NOTIFY_ICON = str(ICON_DIR / "falcon-tray-on.svg")
+else:  # fall back to stock theme icons
+    ICON_ON, ICON_OFF, ICON_BUSY = "security-high", "security-low", "security-medium"
+    NOTIFY_ICON = ICON_ON
 
 CONF_DIR = Path.home() / ".config" / "falcon-tray"
 CONFIG_FILE = CONF_DIR / "config.json"
@@ -147,7 +159,7 @@ def sensor_state():
 def notify(body, urgency="normal"):
     try:
         Gio.Subprocess.new(
-            ["notify-send", "-a", "Falcon Tray", "-u", urgency, "-i", ICON_ON, "Falcon sensor", body],
+            ["notify-send", "-a", "Falcon Tray", "-u", urgency, "-i", NOTIFY_ICON, "Falcon sensor", body],
             Gio.SubprocessFlags.NONE,
         )
     except GLib.Error:
@@ -172,6 +184,8 @@ class FalconTray:
         self.indicator = AppIndicator.Indicator.new(
             "falcon-tray", ICON_OFF, AppIndicator.IndicatorCategory.SYSTEM_SERVICES
         )
+        if ICON_DIR:
+            self.indicator.set_icon_theme_path(str(ICON_DIR))
         self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.indicator.set_title("Falcon sensor")
 

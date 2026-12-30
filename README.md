@@ -1,4 +1,8 @@
-# falcon-tray
+<p align="center">
+  <img src="docs/logo.svg" alt="falcon-tray logo" width="160">
+</p>
+
+<h1 align="center">falcon-tray</h1>
 
 A small system tray menu for the CrowdStrike Falcon sensor on Linux. Start and stop
 `falcon-sensor.service` from the panel, and optionally have it follow your work hours.
@@ -14,7 +18,8 @@ community tool and is not affiliated with or supported by CrowdStrike.
 
 Clicking the icon opens a menu. The icon itself never starts or stops anything.
 
-- **Status**: shield icon and menu line show whether the sensor is running.
+- **Status**: the tray icon is red while the sensor runs, amber while it starts or stops,
+  and gray with a slash when it's stopped. The first menu line says the same.
 - **Start sensor / Stop sensor**: runs `systemctl start|stop falcon-sensor` in the
   background. Stopping can take up to a minute while the sensor shuts down.
 - **Stay on until**: +1h to +4h or Midnight, past the end of today's work hours.
@@ -60,7 +65,8 @@ cd falcon-tray
 
 Run it as your normal user. The installer:
 
-- copies `falcon-tray` to `~/.local/bin/` (override with `BINDIR=...`);
+- copies `falcon-tray` to `~/.local/bin/` (override with `BINDIR=...`) and its icons to
+  `~/.local/share/falcon-tray/icons/`;
 - adds an autostart entry to `~/.config/autostart/` and an app menu entry;
 - installs a polkit rule at `/etc/polkit-1/rules.d/50-falcon-tray.rules` (uses `sudo`);
 - starts the tray in your current session.
@@ -119,6 +125,8 @@ The Falcon sensor itself is left alone.
 bin/falcon-tray                 the tray app (single Python script)
 data/falcon-tray.desktop.in     autostart / app menu entry template
 data/50-falcon-tray.rules.in    polkit rule template
+data/icons/                     tray icons (running, busy, stopped)
+docs/logo.svg                   project logo
 tests/test_schedule.py          schedule tests
 install.sh, uninstall.sh        per-user install and removal
 AGENTS.md                       notes for AI coding agents working on the repo
@@ -135,6 +143,11 @@ python3 -m unittest discover tests
 
 To try a change without reinstalling, quit the running tray from its menu and run
 `./bin/falcon-tray`.
+
+## Logo
+
+The falcon-and-shield logo is original artwork for this project. It is not
+CrowdStrike's logo and doesn't imply any affiliation.
 
 ## License
 

@@ -7,7 +7,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 bindir="${BINDIR:-$HOME/.local/bin}"
 autostart_dir="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
-apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+apps_dir="$data_home/applications"
+icon_dir="$data_home/falcon-tray/icons"
 polkit_rule="/etc/polkit-1/rules.d/50-falcon-tray.rules"
 want_polkit=1
 
@@ -48,7 +50,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 install -Dm755 "$here/bin/falcon-tray" "$bindir/falcon-tray"
-sed "s|@BINDIR@|$bindir|g" "$here/data/falcon-tray.desktop.in" > "$tmp/falcon-tray.desktop"
+install -Dm644 -t "$icon_dir" "$here"/data/icons/*.svg
+sed -e "s|@BINDIR@|$bindir|g" -e "s|@ICON@|$icon_dir/falcon-tray-on.svg|g" "$here/data/falcon-tray.desktop.in" > "$tmp/falcon-tray.desktop"
 install -Dm644 "$tmp/falcon-tray.desktop" "$autostart_dir/falcon-tray.desktop"
 install -Dm644 "$tmp/falcon-tray.desktop" "$apps_dir/falcon-tray.desktop"
 echo "Installed $bindir/falcon-tray and the autostart entry."

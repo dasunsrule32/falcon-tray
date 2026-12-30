@@ -17,6 +17,8 @@ network-specific wording in code, docs or defaults.
 | `bin/falcon-tray` | The whole app: one Python 3 script, GTK 3 + Ayatana AppIndicator via PyGObject |
 | `data/falcon-tray.desktop.in` | Autostart / app menu entry; `@BINDIR@` is filled in by `install.sh` |
 | `data/50-falcon-tray.rules.in` | polkit rule; `@USER@` is filled in by `install.sh` |
+| `data/icons/` | Tray icons `falcon-tray-{on,busy,off}.svg`, simplified from the logo to read at 16-24 px |
+| `docs/logo.svg` | Project logo used in the README |
 | `tests/test_schedule.py` | `unittest` tests for the schedule logic |
 | `install.sh`, `uninstall.sh` | Per-user install and removal (bash) |
 
@@ -38,6 +40,13 @@ network-specific wording in code, docs or defaults.
   `notify-send`. `kdialog` / `zenity` stay optional.
 - Config lives in `~/.config/falcon-tray/config.json`; overrides in `state.json`.
   New config keys need a default in `DEFAULT_CONFIG` and a line in the README.
+
+## Artwork
+
+The logo is original and must stay clearly distinct from CrowdStrike's trademarked
+falcon logo: keep the shield + falcon-head profile style, and don't copy vendor
+artwork or colors exactly. Tray icons share the logo's shapes but drop fine detail
+(chest streaks, malar stripe) so they stay legible at small sizes.
 
 ## Checks before committing
 

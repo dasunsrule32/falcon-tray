@@ -13,6 +13,7 @@ pkill -f "^python3 .*/falcon-tray$" 2>/dev/null || true
 rm -f "$bindir/falcon-tray" \
       "$config_home/autostart/falcon-tray.desktop" \
       "${XDG_DATA_HOME:-$HOME/.local/share}/applications/falcon-tray.desktop"
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/falcon-tray"
 if [[ -e /etc/polkit-1/rules.d/50-falcon-tray.rules ]]; then
   sudo rm -f /etc/polkit-1/rules.d/50-falcon-tray.rules
 fi
