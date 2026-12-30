@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""System tray menu for the CrowdStrike Falcon sensor (falcon-sensor.service).
+
+Any click on the icon opens the menu; clicking the icon never starts or stops anything.
+Start and stop go through systemctl, which a polkit rule lets this user do without a
+password.
+
+Work hours: when "Follow work hours" is on, the tray starts the sensor when a work window
+begins and stops it when the window ends. It acts only at those edges (and once at
+login), so a manual Start or Stop holds until the next edge. Overrides:
+  - Stay on until ...  keeps it running past today's stop time (or turns it on now)
+  - Pause schedule     no automatic start/stop until the next scheduled start
+Settings live in ~/.config/falcon-tray/config.json, overrides in state.json. The file is
+read at startup; after a hand edit use Work hours -> Reload config file (or send SIGHUP).
+"""
+
+import json
+import re
+import signal
+import subprocess
+import sys
+from datetime import datetime, time, timedelta
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("AyatanaAppIndicator3", "0.1")
+from gi.repository import AyatanaAppIndicator3 as AppIndicator  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+UNIT = "falcon-sensor.service"
+POLL_SECONDS = 20
+
+ICON_ON = "security-high"
+ICON_OFF = "security-low"
+ICON_BUSY = "security-medium"
+
+CONF_DIR = Path.home() / ".config" / "falcon-tray"
+CONFIG_FILE = CONF_DIR / "config.json"
+STATE_FILE = CONF_DIR / "state.json"
+
+DEFAULT_CONFIG = {
+    "enabled": True,
+    "days": [0, 1, 2, 3, 4],
+    "start": "08:00",
+    "stop": "17:00",
+    "start_note": "",  # optional text appended to the "Sensor active." notification
+}
+DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+START_PRESETS = ["06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00"]
+STOP_PRESETS = ["16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "20:00"]
+STAY_ON_HOURS = [1, 2, 3, 4]
+HM_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+# ---------- persistence ----------
+
+def load_json(path, default):
+    try:
+        data = json.loads(path.read_text())
+        return {**default, **data} if isinstance(data, dict) else dict(default)
+    except (OSError, ValueError):
+        return dict(default)
+
+
+def save_json(path, data):
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def parse_hm(value):
+    m = HM_RE.match(value.strip())
+    return time(int(m.group(1)), int(m.group(2))) if m else None
+
+
+def fmt_dt(dt, now):
+    if dt.date() == now.date():
+        return dt.strftime("%H:%M")
+    if dt.date() == (now + timedelta(days=1)).date():
+        return "tomorrow " + dt.strftime("%H:%M")
+    return dt.strftime("%a %H:%M")
+
+
+# ---------- schedule ----------
+
+class Schedule:
+    def __init__(self, cfg):
+        self.enabled = bool(cfg.get("enabled", True))
+        self.days = sorted({int(d) for d in cfg.get("days", []) if 0 <= int(d) <= 6})
+        self.start = parse_hm(cfg.get("start", "")) or parse_hm(DEFAULT_CONFIG["start"])
+        self.stop = parse_hm(cfg.get("stop", "")) or parse_hm(DEFAULT_CONFIG["stop"])
+
+    @property
+    def wraps(self):
+        return self.start > self.stop  # overnight window, e.g. 22:00-06:00
+
+    def in_window(self, now):
+        t, wd = now.time(), now.weekday()
+        if self.start == self.stop:
+            return False
+        if not self.wraps:
+            return wd in self.days and self.start <= t < self.stop
+        if t >= self.start:
+            return wd in self.days
+        return t < self.stop and (wd - 1) % 7 in self.days
+
+    def window_end(self, now):
+        """End of the window containing now (call only when in_window)."""
+        end = datetime.combine(now.date(), self.stop)
+        if self.wraps and now.time() >= self.start:
+            end += timedelta(days=1)
+        return end
+
+    def next_start(self, now):
+        for i in range(8):
+            day = now.date() + timedelta(days=i)
+            if day.weekday() in self.days:
+                dt = datetime.combine(day, self.start)
+                if dt > now:
+                    return dt
+        return None
+
+    def describe(self):
+        if self.days == [0, 1, 2, 3, 4]:
+            days = "Mon-Fri"
+        elif self.days == list(range(7)):
+            days = "Every day"
+        elif not self.days:
+            days = "No days"
+        else:
+            days = ",".join(DAY_NAMES[d] for d in self.days)
+        return f"{days} {self.start:%H:%M}-{self.stop:%H:%M}"
+
+
+# ---------- systemd ----------
+
+def sensor_state():
+    out = subprocess.run(
+        ["systemctl", "is-active", UNIT], capture_output=True, text=True
+    ).stdout.strip()
+    return out or "unknown"
+
+
+def notify(body, urgency="normal"):
+    try:
+        Gio.Subprocess.new(
+            ["notify-send", "-a", "Falcon Tray", "-u", urgency, "-i", ICON_ON, "Falcon sensor", body],
+            Gio.SubprocessFlags.NONE,
+        )
+    except GLib.Error:
+        pass
+
+
+# ---------- tray ----------
+
+_UNSET = object()
+
+
+class FalconTray:
+    def __init__(self):
+        self.proc = None
+        self.busy_verb = None
+        self.last_desired = _UNSET  # forces one apply at login
+        self.cfg = load_json(CONFIG_FILE, DEFAULT_CONFIG)
+        if not CONFIG_FILE.exists():
+            save_json(CONFIG_FILE, self.cfg)
+        self.state = load_json(STATE_FILE, {"stay_on_until": None, "pause_until": None})
+
+        self.indicator = AppIndicator.Indicator.new(
+            "falcon-tray", ICON_OFF, AppIndicator.IndicatorCategory.SYSTEM_SERVICES
+        )
+        self.indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+        self.indicator.set_title("Falcon sensor")
+
+        self.build_menu()
+        self.tick()
+        GLib.timeout_add_seconds(POLL_SECONDS, self.tick)
+
+    # ----- config reload (on demand: menu item or SIGHUP, no file watching) -----
+
+    def reload_config(self):
+        try:
+            data = json.loads(CONFIG_FILE.read_text())
+            if not isinstance(data, dict):
+                raise ValueError("top level must be an object")
+            for key in ("start", "stop"):
+                if key in data and not parse_hm(str(data[key])):
+                    raise ValueError(f"{key} must be HH:MM, got {data[key]!r}")
+        except (OSError, ValueError) as exc:
+            notify(f"Config not loaded, keeping current settings: {exc}", urgency="critical")
+            return False
+        new_cfg = {**DEFAULT_CONFIG, **data}
+        if new_cfg != self.cfg:
+            self.cfg = new_cfg
+            self.build_menu()
+            self.tick()
+            notify(f"Work hours updated: {self.schedule.describe()}"
+                   + ("" if self.schedule.enabled else " (schedule off)"))
+        else:
+            notify("Config reloaded, no changes.")
+        return False
+
+    # ----- state helpers -----
+
+    @property
+    def schedule(self):
+        return Schedule(self.cfg)
+
+    def _dt(self, key):
+        value = self.state.get(key)
+        try:
+            return datetime.fromisoformat(value) if value else None
+        except ValueError:
+            return None
+
+    def _set_dt(self, key, dt):
+        self.state[key] = dt.isoformat(timespec="minutes") if dt else None
+        save_json(STATE_FILE, self.state)
+
+    def expire_overrides(self, now):
+        for key in ("stay_on_until", "pause_until"):
+            dt = self._dt(key)
+            if dt and now >= dt:
+                self._set_dt(key, None)
+
+    def desired(self, now):
+        """True/False = schedule wants the sensor on/off; None = hands off."""
+        sched = self.schedule
+        if not sched.enabled:
+            return None
+        pause = self._dt("pause_until")
+        if pause and now < pause:
+            return None
+        stay = self._dt("stay_on_until")
+        if stay and now < stay:
+            return True
+        return sched.in_window(now)
+
+    def schedule_line(self, now):
+        sched = self.schedule
+        if not sched.enabled:
+            return "Work hours: off (manual only)"
+        pause = self._dt("pause_until")
+        if pause and now < pause:
+            return f"Schedule paused until {fmt_dt(pause, now)}"
+        stay = self._dt("stay_on_until")
+        if stay and now < stay:
+            return f"Staying on until {fmt_dt(stay, now)}"
+        return f"Work hours: {sched.describe()}"
+
+    # ----- menu -----
+
+    def build_menu(self):
+        self._building = True
+        sched = self.schedule
+        menu = Gtk.Menu()
+
+        self.status_item = Gtk.MenuItem(label="Falcon sensor: ...")
+        self.status_item.set_sensitive(False)
+        self.sched_item = Gtk.MenuItem(label="Work hours: ...")
+        self.sched_item.set_sensitive(False)
+        self.start_item = Gtk.MenuItem(label="Start sensor")
+        self.stop_item = Gtk.MenuItem(label="Stop sensor")
+        self.start_item.connect("activate", lambda _w: self.run("start"))
+        self.stop_item.connect("activate", lambda _w: self.run("stop"))
+
+        # Stay on until ...
+        stay_root = Gtk.MenuItem(label="Stay on until")
+        stay_menu = Gtk.Menu()
+        self.stay_items = []
+        for hours in STAY_ON_HOURS:
+            item = Gtk.MenuItem(label=f"+{hours}h")
+            item.connect("activate", lambda _w, h=hours: self.stay_on(h))
+            stay_menu.append(item)
+            self.stay_items.append((hours, item))
+        midnight = Gtk.MenuItem(label="Midnight")
+        midnight.connect("activate", lambda _w: self.stay_on_until_midnight())
+        stay_menu.append(midnight)
+        stay_menu.append(Gtk.SeparatorMenuItem())
+        self.stay_clear = Gtk.MenuItem(label="Cancel stay-on")
+        self.stay_clear.connect("activate", lambda _w: self.clear_stay())
+        stay_menu.append(self.stay_clear)
+        stay_root.set_submenu(stay_menu)
+
+        self.pause_item = Gtk.MenuItem(label="Pause schedule until next start")
+        self.pause_item.connect("activate", lambda _w: self.toggle_pause())
+
+        # Work hours settings
+        hours_root = Gtk.MenuItem(label="Work hours")
+        hours_menu = Gtk.Menu()
+        follow = Gtk.CheckMenuItem(label="Follow work hours")
+        follow.set_active(sched.enabled)
+        follow.connect("toggled", self.on_follow_toggled)
+        hours_menu.append(follow)
+        hours_menu.append(Gtk.SeparatorMenuItem())
+        hours_menu.append(self._time_submenu("Start time", "start", START_PRESETS, sched.start))
+        hours_menu.append(self._time_submenu("Stop time", "stop", STOP_PRESETS, sched.stop))
+        hours_menu.append(self._days_submenu(sched.days))
+        hours_menu.append(Gtk.SeparatorMenuItem())
+        edit = Gtk.MenuItem(label="Open config file")
+        edit.connect("activate", lambda _w: self.open_config())
+        hours_menu.append(edit)
+        reload_item = Gtk.MenuItem(label="Reload config file")
+        reload_item.connect("activate", lambda _w: self.reload_config())
+        hours_menu.append(reload_item)
+        hours_root.set_submenu(hours_menu)
+
+        quit_item = Gtk.MenuItem(label="Quit tray")
+        quit_item.connect("activate", lambda _w: Gtk.main_quit())
+
+        for item in (self.status_item, self.sched_item, Gtk.SeparatorMenuItem(),
+                     self.start_item, self.stop_item, Gtk.SeparatorMenuItem(),
+                     stay_root, self.pause_item, hours_root, Gtk.SeparatorMenuItem(),
+                     quit_item):
+            menu.append(item)
+        menu.show_all()
+        self.menu = menu  # keep a reference
+        self.indicator.set_menu(menu)
+        self._building = False
+
+    def _time_submenu(self, label, key, presets, current):
+        root = Gtk.MenuItem(label=f"{label}: {current:%H:%M}")
+        sub = Gtk.Menu()
+        group = None
+        cur = f"{current:%H:%M}"
+        options = presets if cur in presets else sorted(presets + [cur])
+        for value in options:
+            item = Gtk.RadioMenuItem.new_with_label_from_widget(group, value)
+            group = group or item
+            item.set_active(value == cur)
+            item.connect("toggled", self.on_time_chosen, key, value)
+            sub.append(item)
+        sub.append(Gtk.SeparatorMenuItem())
+        custom = Gtk.MenuItem(label="Custom...")
+        custom.connect("activate", lambda _w: self.ask_time(key, label, cur))
+        sub.append(custom)
+        root.set_submenu(sub)
+        return root
+
+    def _days_submenu(self, days):
+        root = Gtk.MenuItem(label=f"Days: {self.schedule.describe().rsplit(' ', 1)[0]}")
+        sub = Gtk.Menu()
+        weekdays = Gtk.MenuItem(label="Mon-Fri")
+        weekdays.connect("activate", lambda _w: self.set_cfg("days", [0, 1, 2, 3, 4]))
+        everyday = Gtk.MenuItem(label="Every day")
+        everyday.connect("activate", lambda _w: self.set_cfg("days", list(range(7))))
+        sub.append(weekdays)
+        sub.append(everyday)
+        sub.append(Gtk.SeparatorMenuItem())
+        for i, name in enumerate(DAY_NAMES):
+            item = Gtk.CheckMenuItem(label=name)
+            item.set_active(i in days)
+            item.connect("toggled", self.on_day_toggled, i)
+            sub.append(item)
+        root.set_submenu(sub)
+        return root
+
+    # ----- menu handlers -----
+
+    def set_cfg(self, key, value):
+        self.cfg[key] = value
+        save_json(CONFIG_FILE, self.cfg)
+        GLib.idle_add(self._rebuild_and_tick)
+
+    def _rebuild_and_tick(self):
+        self.build_menu()
+        self.tick()
+        return False
+
+    def on_follow_toggled(self, item):
+        if not self._building:
+            self.set_cfg("enabled", item.get_active())
+
+    def on_time_chosen(self, item, key, value):
+        if not self._building and item.get_active() and self.cfg.get(key) != value:
+            self.set_cfg(key, value)
+
+    def on_day_toggled(self, item, day):
+        if self._building:
+            return
+        days = set(self.cfg.get("days", []))
+        days.add(day) if item.get_active() else days.discard(day)
+        if not days:
+            notify("Keep at least one work day, or turn off Follow work hours.")
+            GLib.idle_add(self._rebuild_and_tick)
+            return
+        self.set_cfg("days", sorted(days))
+
+    def ask_time(self, key, label, current):
+        prompt = f"{label} (HH:MM, 24-hour)"
+        if GLib.find_program_in_path("kdialog"):
+            argv = ["kdialog", "--title", "Falcon Tray", "--inputbox", prompt, current]
+        elif GLib.find_program_in_path("zenity"):
+            argv = ["zenity", "--entry", "--title=Falcon Tray", f"--text={prompt}", f"--entry-text={current}"]
+        else:
+            notify(f"Install kdialog or zenity for custom times, or edit {CONFIG_FILE}.", urgency="critical")
+            return
+        try:
+            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE)
+        except GLib.Error as exc:
+            notify(f"Could not open the dialog: {exc.message}", urgency="critical")
+            return
+
+        def finished(p, result):
+            try:
+                _ok, out, _err = p.communicate_utf8_finish(result)
+            except GLib.Error:
+                return
+            if p.get_exit_status() != 0 or not out:
+                return  # cancelled
+            value = out.strip()
+            if not parse_hm(value):
+                notify(f"'{value}' is not a valid time. Use HH:MM, e.g. 07:45.")
+                return
+            self.set_cfg(key, f"{parse_hm(value):%H:%M}")
+
+        proc.communicate_utf8_async(None, None, finished)
+
+    def open_config(self):
+        try:
+            Gio.AppInfo.launch_default_for_uri(CONFIG_FILE.as_uri(), None)
+        except GLib.Error as exc:
+            notify(f"Could not open {CONFIG_FILE}: {exc.message}")
+
+    def stay_on(self, hours):
+        now = datetime.now()
+        sched = self.schedule
+        base = sched.window_end(now) if sched.in_window(now) else now
+        stay = self._dt("stay_on_until")
+        if stay and stay > base:
+            base = stay  # stacking: +1h on top of an existing stay-on
+        self._stay_until(base + timedelta(hours=hours))
+
+    def stay_on_until_midnight(self):
+        now = datetime.now()
+        self._stay_until(datetime.combine(now.date() + timedelta(days=1), time(0, 0)))
+
+    def _stay_until(self, until):
+        self._set_dt("pause_until", None)
+        self._set_dt("stay_on_until", until)
+        notify(f"Staying on until {fmt_dt(until, datetime.now())}.")
+        self.tick()
+
+    def clear_stay(self):
+        self._set_dt("stay_on_until", None)
+        self.tick()
+
+    def toggle_pause(self):
+        now = datetime.now()
+        if self._dt("pause_until"):
+            self._set_dt("pause_until", None)
+            self.last_desired = _UNSET  # re-apply the schedule now
+            notify("Schedule resumed.")
+        else:
+            nxt = self.schedule.next_start(now)
+            if not nxt:
+                notify("No upcoming work hours to pause until.")
+                return
+            self._set_dt("stay_on_until", None)
+            self._set_dt("pause_until", nxt)
+            notify(f"Schedule paused until {fmt_dt(nxt, now)}. Start and stop are up to you.")
+        self.tick()
+
+    # ----- periodic -----
+
+    def tick(self):
+        now = datetime.now()
+        self.expire_overrides(now)
+        current = sensor_state()
+
+        want = self.desired(now)
+        if want != self.last_desired and self.proc is None:
+            self.last_desired = want
+            if want is True and current != "active":
+                self.run("start", auto=True)
+            elif want is False and current == "active":
+                self.run("stop", auto=True)
+
+        self.refresh_labels(now, current)
+        return True
+
+    def refresh_labels(self, now, current):
+        if self.busy_verb:
+            icon, label = ICON_BUSY, f"Falcon sensor: {self.busy_verb}ping..."
+        elif current == "active":
+            icon, label = ICON_ON, "Falcon sensor: running"
+        elif current in ("activating", "deactivating", "reloading"):
+            icon, label = ICON_BUSY, f"Falcon sensor: {current}"
+        else:
+            icon, label = ICON_OFF, f"Falcon sensor: stopped ({current})"
+        sched_label = self.schedule_line(now)
+        self.indicator.set_icon_full(icon, label)
+        self.indicator.set_title(f"{label} | {sched_label}")
+        self.status_item.set_label(label)
+        self.sched_item.set_label(sched_label)
+
+        idle = self.busy_verb is None
+        self.start_item.set_sensitive(idle and current != "active")
+        self.stop_item.set_sensitive(idle and current == "active")
+
+        sched = self.schedule
+        base = sched.window_end(now) if sched.in_window(now) else now
+        stay = self._dt("stay_on_until")
+        if stay and stay > base:
+            base = stay
+        for hours, item in self.stay_items:
+            item.set_label(f"+{hours}h ({fmt_dt(base + timedelta(hours=hours), now)})")
+        self.stay_clear.set_sensitive(bool(stay))
+
+        paused = self._dt("pause_until")
+        self.pause_item.set_label("Resume schedule" if paused else "Pause schedule until next start")
+        self.pause_item.set_sensitive(sched.enabled)
+
+    # ----- systemctl -----
+
+    def run(self, verb, auto=False):
+        # Asynchronous: falcond can take up to TimeoutStopSec (60s) to stop.
+        if self.proc is not None:
+            return
+        self.busy_verb = verb
+        self.refresh_labels(datetime.now(), sensor_state())
+        if auto:
+            notify(f"Work hours: {verb}ping the sensor.")
+        elif verb == "stop":
+            notify("Stopping. This can take up to a minute.")
+        self.proc = Gio.Subprocess.new(
+            ["systemctl", "--no-ask-password", verb, UNIT],
+            Gio.SubprocessFlags.STDERR_PIPE,
+        )
+        self.proc.communicate_utf8_async(None, None, self.done, verb)
+
+    def done(self, proc, result, verb):
+        try:
+            _ok, _out, err = proc.communicate_utf8_finish(result)
+        except GLib.Error as exc:
+            err = exc.message
+        code = proc.get_exit_status()
+        self.proc = None
+        self.busy_verb = None
+        current = sensor_state()
+        self.refresh_labels(datetime.now(), current)
+        if code != 0:
+            notify(f"{verb} failed: {(err or '').strip() or code}", urgency="critical")
+        else:
+            extra = str(self.cfg.get("start_note") or "").strip()
+            note = f" {extra}" if verb == "start" and extra else ""
+            notify(f"Sensor {current}.{note}")
+
+
+def main():
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    tray = FalconTray()
+    # `pkill -HUP -f falcon-tray` reloads the config without opening the menu.
+    def on_hup():
+        tray.reload_config()
+        return True  # keep the handler installed for the next SIGHUP
+
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP, on_hup)
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

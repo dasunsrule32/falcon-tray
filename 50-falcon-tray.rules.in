@@ -1,0 +1,14 @@
+// Installed by falcon-tray. Lets @USER@ start, stop and restart
+// falcon-sensor.service without a password prompt, so the tray menu can toggle it.
+// Nothing else is allowed: other units and other verbs (enable, disable, mask)
+// still need normal authentication.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "falcon-sensor.service" &&
+        subject.user == "@USER@") {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+});
