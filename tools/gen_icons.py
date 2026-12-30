@@ -19,14 +19,21 @@ INK = "#16181d"
 
 SHIELD = "M256 20 L452 84 V244 C452 370 370 450 256 492 C142 450 60 370 60 244 V84 Z"
 INNER = "M256 34 L438 94 V244 C438 362 362 436 256 476 C150 436 74 362 74 244 V94 Z"
-FACE = "M150 446 L140 330 L180 222 L262 168 L344 172 L388 200 L392 214 L366 262 L340 296 L304 334 L292 446 Z"
-HOOD = (
-    "M150 446 L140 330 L180 222 L262 168 L344 172 L388 200 L348 226 L300 210 "
-    "L252 236 L222 300 L210 380 L196 446 Z"
+# Head silhouette (white). The hood is drawn larger and clipped to this shape.
+HEAD = (
+    "M140 490 C128 380 146 262 206 200 C246 160 306 144 352 162 C374 171 388 186 394 204 "
+    "L386 252 C378 292 356 318 348 354 C340 394 346 444 362 490 Z"
 )
-BEAK = "M378 204 C420 206 444 240 426 300 C416 282 402 272 384 270 L366 262 Z"
-STREAKS = "M236 372 L256 362 L246 386 Z M262 404 L282 394 L272 418 Z M226 418 L246 408 L236 432 Z"
-MALAR = "M306 254 L290 336 L272 312 L296 250 Z"
+# Dark hood: crown, nape and the malar stripe below the eye, leaving a white cheek.
+HOOD = (
+    "M90 90 L430 90 L430 206 C404 214 378 232 362 252 C342 276 316 302 302 350 "
+    "C294 316 286 294 274 282 C258 268 240 270 228 286 C208 314 198 368 192 420 L188 490 L90 490 Z"
+)
+SHEEN = "M200 196 C246 158 306 150 348 168 C300 166 250 184 214 220 Z"
+CHEST = "M286 402 q12 -7 24 0 M262 432 q14 -8 28 0 M300 446 q12 -7 24 0 M276 468 q14 -8 28 0"
+BEAK = "M370 186 C404 184 432 204 436 238 C438 254 433 264 424 272 C420 256 410 247 396 245 L378 244 Z"
+BEAK_EDGE = "M396 245 C410 247 420 256 424 272"
+CERE = "M368 186 Q392 182 402 198 Q386 204 378 218 Q370 204 368 186 Z"
 
 # name: (gradient top, middle, bottom, eye ring)
 PALETTES = {
@@ -37,12 +44,39 @@ PALETTES = {
 }
 
 
-def gradient(colors):
+def defs(colors):
     top, mid, bottom, _ = colors
     return (
-        '<linearGradient id="s" x1="0" y1="0" x2="0.6" y2="1">'
+        '<defs><linearGradient id="s" x1="0" y1="0" x2="0.6" y2="1">'
         f'<stop offset="0" stop-color="{top}"/><stop offset="0.5" stop-color="{mid}"/>'
         f'<stop offset="1" stop-color="{bottom}"/></linearGradient>'
+        '<linearGradient id="w" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6e0da"/></linearGradient>'
+        '<linearGradient id="b" x1="0" y1="0" x2="1" y2="1">'
+        f'<stop offset="0" stop-color="#3a3f48"/><stop offset="1" stop-color="{INK}"/></linearGradient>'
+        f'<clipPath id="in"><path d="{INNER}"/></clipPath>'
+        f'<clipPath id="head"><path d="{HEAD}"/></clipPath></defs>'
+    )
+
+
+def falcon(eye_ring, detail):
+    """The falcon head. detail=True adds the sheen, chest bars and eye highlight."""
+    extras = (
+        f'<path d="{SHEEN}" fill="#ffffff" opacity="0.10"/>'
+        f'<path d="{CHEST}" stroke="{INK}" stroke-width="9" stroke-linecap="round" fill="none" opacity="0.35"/>'
+        if detail
+        else ""
+    )
+    eye_r, pupil_r = (21, 13) if detail else (27, 16)
+    glint = '<circle cx="333" cy="209" r="4.5" fill="#ffffff"/>' if detail else ""
+    return (
+        f'<g clip-path="url(#in)"><path d="{HEAD}" fill="url(#w)"/>'
+        f'<g clip-path="url(#head)"><path d="{HOOD}" fill="{INK}"/>{extras}</g></g>'
+        f'<path d="{BEAK}" fill="url(#b)"/>'
+        + (f'<path d="{BEAK_EDGE}" stroke="#5b616c" stroke-width="4" fill="none"/>' if detail else "")
+        + f'<path d="{CERE}" fill="#ffc23d"/>'
+        f'<circle cx="326" cy="214" r="{eye_r}" fill="{eye_ring}"/>'
+        f'<circle cx="328" cy="214" r="{pupil_r}" fill="#0b0c0f"/>{glint}'
     )
 
 
@@ -50,19 +84,9 @@ def logo():
     colors = PALETTES["green"]
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <title>falcon-tray</title>
-  <defs>{gradient(colors)}<clipPath id="in"><path d="{INNER}"/></clipPath></defs>
+  {defs(colors)}
   <path d="{SHIELD}" fill="url(#s)"/>
-  <g clip-path="url(#in)">
-    <path d="{FACE}" fill="#fff6f0"/>
-    <path d="{HOOD}" fill="{INK}"/>
-    <path d="{STREAKS}" fill="{INK}" opacity="0.55"/>
-    <path d="{MALAR}" fill="{INK}"/>
-  </g>
-  <path d="{BEAK}" fill="{INK}"/>
-  <path d="M372 206 L390 210 L380 236 L364 232 Z" fill="#ffc23d"/>
-  <circle cx="320" cy="238" r="19" fill="{colors[3]}"/>
-  <circle cx="320" cy="238" r="12" fill="{INK}"/>
-  <circle cx="325" cy="233" r="4" fill="#ffffff"/>
+  {falcon(colors[3], detail=True)}
   <path d="{SHIELD}" fill="none" stroke="{INK}" stroke-width="14" stroke-linejoin="round"/>
 </svg>
 """
@@ -83,15 +107,9 @@ BADGE = (
 def tray_icon(palette, extra=""):
     colors = PALETTES[palette]
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="64" height="64">
-  <defs>{gradient(colors)}<clipPath id="in"><path d="{INNER}"/></clipPath></defs>
+  {defs(colors)}
   <path d="{SHIELD}" fill="url(#s)"/>
-  <g clip-path="url(#in)">
-    <path d="{FACE}" fill="#fff6f0"/>
-    <path d="{HOOD}" fill="{INK}"/>
-  </g>
-  <path d="{BEAK}" fill="{INK}"/>
-  <circle cx="320" cy="238" r="26" fill="{colors[3]}"/>
-  <circle cx="320" cy="238" r="14" fill="{INK}"/>
+  {falcon(colors[3], detail=False)}
   <path d="{SHIELD}" fill="none" stroke="{INK}" stroke-width="22" stroke-linejoin="round"/>
   {extra}
 </svg>
