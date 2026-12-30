@@ -113,6 +113,29 @@ about 25 MB of memory and negligible CPU.
 
 The Falcon sensor itself is left alone.
 
+## Repository layout
+
+```
+bin/falcon-tray                 the tray app (single Python script)
+data/falcon-tray.desktop.in     autostart / app menu entry template
+data/50-falcon-tray.rules.in    polkit rule template
+tests/test_schedule.py          schedule tests
+install.sh, uninstall.sh        per-user install and removal
+AGENTS.md                       notes for AI coding agents working on the repo
+LICENSE                         MIT License
+```
+
+## Development
+
+Run the tests from the repo root:
+
+```bash
+python3 -m unittest discover tests
+```
+
+To try a change without reinstalling, quit the running tray from its menu and run
+`./bin/falcon-tray`.
+
 ## License
 
-MIT
+Released under the [MIT License](LICENSE).

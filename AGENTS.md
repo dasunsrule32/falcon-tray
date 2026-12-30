@@ -1,0 +1,59 @@
+# AGENTS.md
+
+Guidance for AI coding agents (and humans) working on falcon-tray.
+
+## What this is
+
+A per-user system tray menu for the CrowdStrike Falcon sensor on Linux. It starts and
+stops `falcon-sensor.service` through `systemctl` and can follow a work-hours schedule.
+It is unofficial and not affiliated with CrowdStrike. Keep it vendor-neutral and
+organization-neutral: no company names, tenant IDs, customer IDs, hostnames or
+network-specific wording in code, docs or defaults.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `bin/falcon-tray` | The whole app: one Python 3 script, GTK 3 + Ayatana AppIndicator via PyGObject |
+| `data/falcon-tray.desktop.in` | Autostart / app menu entry; `@BINDIR@` is filled in by `install.sh` |
+| `data/50-falcon-tray.rules.in` | polkit rule; `@USER@` is filled in by `install.sh` |
+| `tests/test_schedule.py` | `unittest` tests for the schedule logic |
+| `install.sh`, `uninstall.sh` | Per-user install and removal (bash) |
+
+## Design rules
+
+- **Click opens the menu.** The icon itself never starts or stops the sensor.
+- **Never block the GTK main loop.** `systemctl stop` can take up to a minute while
+  the sensor shuts down. Run it with `Gio.Subprocess` and handle the result in a
+  callback, as `run()` / `done()` do.
+- **Stay light on resources.** No file watchers and no tight polling. The only
+  recurring work is `systemctl is-active` every `POLL_SECONDS` (20 s). Config is read
+  at startup and reloaded on demand (menu item or `SIGHUP`).
+- **The schedule acts only at window edges** (and once at login). A manual Start or
+  Stop holds until the next edge. Keep that behavior unless a change is requested.
+- **Least privilege.** The polkit rule allows only `start`, `stop` and `restart` on
+  only `falcon-sensor.service` for only the installing user. Don't widen it, and
+  never add `sudo` calls to the tray itself.
+- **No new dependencies** beyond PyGObject, GTK 3, Ayatana AppIndicator and
+  `notify-send`. `kdialog` / `zenity` stay optional.
+- Config lives in `~/.config/falcon-tray/config.json`; overrides in `state.json`.
+  New config keys need a default in `DEFAULT_CONFIG` and a line in the README.
+
+## Checks before committing
+
+```bash
+python3 -m unittest discover tests
+bash -n install.sh uninstall.sh
+shellcheck install.sh uninstall.sh      # if available
+ruff check bin/falcon-tray tests        # if available
+```
+
+Add or update tests in `tests/test_schedule.py` for any schedule change. GUI behavior
+has no automated tests, so say what you tested by hand.
+
+## Conventions
+
+- Conventional commit subjects (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`).
+- Keep the README in sync with menu items, config keys and install steps.
+- Don't run `install.sh` on a machine where you aren't asked to; it replaces the
+  user's running tray and installs a polkit rule with `sudo`.

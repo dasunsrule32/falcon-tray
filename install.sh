@@ -44,18 +44,18 @@ if ! systemctl cat falcon-sensor.service >/dev/null 2>&1; then
   echo "the tray will show it as stopped until then." >&2
 fi
 
-install -Dm755 "$here/falcon-tray" "$bindir/falcon-tray"
-sed "s|@BINDIR@|$bindir|g" "$here/falcon-tray.desktop.in" > "$here/.falcon-tray.desktop"
-install -Dm644 "$here/.falcon-tray.desktop" "$autostart_dir/falcon-tray.desktop"
-install -Dm644 "$here/.falcon-tray.desktop" "$apps_dir/falcon-tray.desktop"
-rm -f "$here/.falcon-tray.desktop"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+install -Dm755 "$here/bin/falcon-tray" "$bindir/falcon-tray"
+sed "s|@BINDIR@|$bindir|g" "$here/data/falcon-tray.desktop.in" > "$tmp/falcon-tray.desktop"
+install -Dm644 "$tmp/falcon-tray.desktop" "$autostart_dir/falcon-tray.desktop"
+install -Dm644 "$tmp/falcon-tray.desktop" "$apps_dir/falcon-tray.desktop"
 echo "Installed $bindir/falcon-tray and the autostart entry."
 
 if (( want_polkit )); then
-  tmp="$(mktemp)"
-  sed "s|@USER@|$USER|g" "$here/50-falcon-tray.rules.in" > "$tmp"
-  sudo install -Dm644 "$tmp" "$polkit_rule"
-  rm -f "$tmp"
+  sed "s|@USER@|$USER|g" "$here/data/50-falcon-tray.rules.in" > "$tmp/50-falcon-tray.rules"
+  sudo install -Dm644 "$tmp/50-falcon-tray.rules" "$polkit_rule"
   echo "Installed $polkit_rule for user $USER."
 fi
 
