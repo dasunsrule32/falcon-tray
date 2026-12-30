@@ -179,7 +179,7 @@ def falcon(eye_ring, detail):
 def logo():
     colors = PALETTES["green"]
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>falcon-tray</title>
+  <title>Falcon Tray</title>
   {defs(colors)}
   <path d="{SHIELD}" fill="url(#s)"/>
   {falcon(colors[3], detail=True)}

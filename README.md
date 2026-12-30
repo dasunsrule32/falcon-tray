@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/logo.svg" alt="falcon-tray logo" width="160">
+  <img src="docs/logo.svg" alt="Falcon Tray logo" width="160">
 </p>
 
-<h1 align="center">falcon-tray</h1>
+<h1 align="center">Falcon Tray</h1>
 
 A small system tray menu for the CrowdStrike Falcon sensor on Linux. Start and stop
 `falcon-sensor.service` from the panel, and optionally have it follow your work hours.

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for AI coding agents (and humans) working on falcon-tray.
+Guidance for AI coding agents (and humans) working on Falcon Tray (repo and command: `falcon-tray`).
 
 ## What this is
 
