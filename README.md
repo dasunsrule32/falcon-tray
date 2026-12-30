@@ -127,7 +127,8 @@ data/falcon-tray.desktop.in     autostart / app menu entry template
 data/50-falcon-tray.rules.in    polkit rule template
 data/icons/                     tray icons (running, busy, stopped)
 docs/logo.svg                   project logo
-tests/test_schedule.py          schedule tests
+tests/                          pytest suite (schedule logic, GTK stubbed out)
+pyproject.toml, uv.lock         dev tooling for uv (pytest, ruff)
 install.sh, uninstall.sh        per-user install and removal
 AGENTS.md                       notes for AI coding agents working on the repo
 LICENSE                         MIT License
@@ -135,10 +136,12 @@ LICENSE                         MIT License
 
 ## Development
 
-Run the tests from the repo root:
+Tests and linting run through [uv](https://docs.astral.sh/uv/). The tests stub out GTK,
+so they don't need PyGObject or a desktop session:
 
 ```bash
-python3 -m unittest discover tests
+uv run pytest        # schedule tests
+uv run ruff check    # lint
 ```
 
 To try a change without reinstalling, quit the running tray from its menu and run

@@ -19,7 +19,8 @@ network-specific wording in code, docs or defaults.
 | `data/50-falcon-tray.rules.in` | polkit rule; `@USER@` is filled in by `install.sh` |
 | `data/icons/` | Tray icons `falcon-tray-{on,busy,off}.svg`, simplified from the logo to read at 16-24 px |
 | `docs/logo.svg` | Project logo used in the README |
-| `tests/test_schedule.py` | `unittest` tests for the schedule logic |
+| `tests/` | pytest suite for the schedule logic; `conftest.py` stubs `gi` so no GTK is needed |
+| `pyproject.toml`, `uv.lock` | Dev tooling only (pytest, ruff) managed by uv; the app has no PyPI dependencies |
 | `install.sh`, `uninstall.sh` | Per-user install and removal (bash) |
 
 ## Design rules
@@ -51,13 +52,13 @@ artwork or colors exactly. Tray icons share the logo's shapes but drop fine deta
 ## Checks before committing
 
 ```bash
-python3 -m unittest discover tests
+uv run pytest
+uv run ruff check
 bash -n install.sh uninstall.sh
 shellcheck install.sh uninstall.sh      # if available
-ruff check bin/falcon-tray tests        # if available
 ```
 
-Add or update tests in `tests/test_schedule.py` for any schedule change. GUI behavior
+Use `uv` for all Python tooling (not bare `pip`). Add or update tests in `tests/test_schedule.py` for any schedule change. GUI behavior
 has no automated tests, so say what you tested by hand.
 
 ## Conventions
