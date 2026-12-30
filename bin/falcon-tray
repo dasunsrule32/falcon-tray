@@ -32,7 +32,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 UNIT = "falcon-sensor.service"
 POLL_SECONDS = 20
 
-ICON_NAMES = ("falcon-tray-on", "falcon-tray-off", "falcon-tray-busy")
+ICON_NAMES = ("falcon-tray-on", "falcon-tray-off", "falcon-tray-busy", "falcon-tray-error")
 # Bundled icons: next to the repo checkout (data/icons) or where install.sh puts them.
 ICON_DIRS = (
     Path(__file__).resolve().parent.parent / "data" / "icons",
@@ -42,10 +42,10 @@ ICON_DIR = next(
     (d for d in ICON_DIRS if all((d / f"{n}.svg").is_file() for n in ICON_NAMES)), None
 )
 if ICON_DIR:
-    ICON_ON, ICON_OFF, ICON_BUSY = ICON_NAMES
+    ICON_ON, ICON_OFF, ICON_BUSY, ICON_ERROR = ICON_NAMES
     NOTIFY_ICON = str(ICON_DIR / "falcon-tray-on.svg")
 else:  # fall back to stock theme icons
-    ICON_ON, ICON_OFF, ICON_BUSY = "security-high", "security-low", "security-medium"
+    ICON_ON, ICON_OFF, ICON_BUSY, ICON_ERROR = "security-high", "security-medium", "view-refresh", "security-low"
     NOTIFY_ICON = ICON_ON
 
 CONF_DIR = Path.home() / ".config" / "falcon-tray"
@@ -175,6 +175,7 @@ class FalconTray:
     def __init__(self):
         self.proc = None
         self.busy_verb = None
+        self.last_error = None  # message from the last failed start/stop
         self.last_desired = _UNSET  # forces one apply at login
         self.cfg = load_json(CONFIG_FILE, DEFAULT_CONFIG)
         if not CONFIG_FILE.exists():
@@ -499,6 +500,10 @@ class FalconTray:
     def refresh_labels(self, now, current):
         if self.busy_verb:
             icon, label = ICON_BUSY, f"Falcon sensor: {self.busy_verb}ping..."
+        elif current == "failed":
+            icon, label = ICON_ERROR, "Falcon sensor: failed (see journalctl -u falcon-sensor)"
+        elif self.last_error:
+            icon, label = ICON_ERROR, f"Falcon sensor: {self.last_error}"
         elif current == "active":
             icon, label = ICON_ON, "Falcon sensor: running"
         elif current in ("activating", "deactivating", "reloading"):
@@ -555,6 +560,7 @@ class FalconTray:
         self.proc = None
         self.busy_verb = None
         current = sensor_state()
+        self.last_error = f"{verb} failed" if code != 0 else None
         self.refresh_labels(datetime.now(), current)
         if code != 0:
             notify(f"{verb} failed: {(err or '').strip() or code}", urgency="critical")

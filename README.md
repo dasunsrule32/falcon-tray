@@ -18,8 +18,9 @@ community tool and is not affiliated with or supported by CrowdStrike.
 
 Clicking the icon opens a menu. The icon itself never starts or stops anything.
 
-- **Status**: the tray icon is red while the sensor runs, amber while it starts or stops,
-  and gray with a slash when it's stopped. The first menu line says the same.
+- **Status**: the tray icon is green when the sensor is connected and running, yellow
+  while it's connecting (starting or stopping), gray with a slash when it's stopped, and red with a "!" badge when the service
+  failed or the last start/stop failed. The first menu line says the same.
 - **Start sensor / Stop sensor**: runs `systemctl start|stop falcon-sensor` in the
   background. Stopping can take up to a minute while the sensor shuts down.
 - **Stay on until**: +1h to +4h or Midnight, past the end of today's work hours.
@@ -125,7 +126,8 @@ The Falcon sensor itself is left alone.
 bin/falcon-tray                 the tray app (single Python script)
 data/falcon-tray.desktop.in     autostart / app menu entry template
 data/50-falcon-tray.rules.in    polkit rule template
-data/icons/                     tray icons (running, busy, stopped)
+data/icons/                     tray icons (running, stopped, busy, error)
+tools/gen_icons.py              generates the logo and tray icons
 docs/logo.svg                   project logo
 tests/                          pytest suite (schedule logic, GTK stubbed out)
 pyproject.toml, uv.lock         dev tooling for uv (pytest, ruff)

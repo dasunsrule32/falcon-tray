@@ -17,7 +17,8 @@ network-specific wording in code, docs or defaults.
 | `bin/falcon-tray` | The whole app: one Python 3 script, GTK 3 + Ayatana AppIndicator via PyGObject |
 | `data/falcon-tray.desktop.in` | Autostart / app menu entry; `@BINDIR@` is filled in by `install.sh` |
 | `data/50-falcon-tray.rules.in` | polkit rule; `@USER@` is filled in by `install.sh` |
-| `data/icons/` | Tray icons `falcon-tray-{on,busy,off}.svg`, simplified from the logo to read at 16-24 px |
+| `data/icons/` | Tray icons `falcon-tray-{on,off,busy,error}.svg` (green = connected, gray + slash = stopped, yellow = connecting, red + badge = error). Generated, don't hand-edit |
+| `tools/gen_icons.py` | Source of the logo and icon shapes and colors; run `uv run tools/gen_icons.py` after editing |
 | `docs/logo.svg` | Project logo used in the README |
 | `tests/` | pytest suite for the schedule logic; `conftest.py` stubs `gi` so no GTK is needed |
 | `pyproject.toml`, `uv.lock` | Dev tooling only (pytest, ruff) managed by uv; the app has no PyPI dependencies |

@@ -1,17 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="64" height="64">
-  <defs>
-    <linearGradient id="s" x1="0" y1="0" x2="0.6" y2="1">
-      <stop offset="0" stop-color="#ffd166"/><stop offset="0.5" stop-color="#f5a524"/><stop offset="1" stop-color="#a8650a"/>
-    </linearGradient>
-    <clipPath id="in"><path d="M256 34 L438 94 V244 C438 362 362 436 256 476 C150 436 74 362 74 244 V94 Z"/></clipPath>
-  </defs>
+  <defs><linearGradient id="s" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#ffe066"/><stop offset="0.5" stop-color="#f2b705"/><stop offset="1" stop-color="#8a5a00"/></linearGradient><clipPath id="in"><path d="M256 34 L438 94 V244 C438 362 362 436 256 476 C150 436 74 362 74 244 V94 Z"/></clipPath></defs>
   <path d="M256 20 L452 84 V244 C452 370 370 450 256 492 C142 450 60 370 60 244 V84 Z" fill="url(#s)"/>
   <g clip-path="url(#in)">
     <path d="M150 446 L140 330 L180 222 L262 168 L344 172 L388 200 L392 214 L366 262 L340 296 L304 334 L292 446 Z" fill="#fff6f0"/>
     <path d="M150 446 L140 330 L180 222 L262 168 L344 172 L388 200 L348 226 L300 210 L252 236 L222 300 L210 380 L196 446 Z" fill="#16181d"/>
   </g>
   <path d="M378 204 C420 206 444 240 426 300 C416 282 402 272 384 270 L366 262 Z" fill="#16181d"/>
-  <circle cx="320" cy="238" r="26" fill="#16181d"/>
+  <circle cx="320" cy="238" r="26" fill="#fff6f0"/>
   <circle cx="320" cy="238" r="14" fill="#16181d"/>
   <path d="M256 20 L452 84 V244 C452 370 370 450 256 492 C142 450 60 370 60 244 V84 Z" fill="none" stroke="#16181d" stroke-width="22" stroke-linejoin="round"/>
   
