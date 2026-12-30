@@ -10,8 +10,12 @@ Tray states:
   busy   yellow            connecting: starting or stopping
   error  red + "!" badge   unit failed, or the last start/stop failed
 The slash and badge keep the states distinguishable without relying on color.
+
+The output uses no <clipPath>: Qt's SVG renderer (KDE Plasma's tray) ignores it, so
+shapes are clipped here, in Python, and written out as plain polygons.
 """
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,16 +28,110 @@ HEAD = (
     "M140 490 C128 380 146 262 206 200 C246 160 306 144 352 162 C374 171 388 186 394 204 "
     "L386 252 C378 292 356 318 348 354 C340 394 346 444 362 490 Z"
 )
-# Dark hood: crown, nape and the malar stripe below the eye, leaving a white cheek.
+# Dark hood: follows the head outline over the crown and nape, then the malar stripe
+# below the eye, leaving a white cheek.
 HOOD = (
-    "M90 90 L430 90 L430 206 C404 214 378 232 362 252 C342 276 316 302 302 350 "
-    "C294 316 286 294 274 282 C258 268 240 270 228 286 C208 314 198 368 192 420 L188 490 L90 490 Z"
+    "M140 490 C128 380 146 262 206 200 C246 160 306 144 352 162 C374 171 388 186 394 204 L392 216 "
+    "C380 226 370 240 362 252 C342 276 316 302 302 350 C294 316 286 294 274 282 C258 268 240 270 228 286 "
+    "C208 314 198 368 192 420 L188 490 Z"
 )
 SHEEN = "M200 196 C246 158 306 150 348 168 C300 166 250 184 214 220 Z"
 CHEST = "M286 402 q12 -7 24 0 M262 432 q14 -8 28 0 M300 446 q12 -7 24 0 M276 468 q14 -8 28 0"
 BEAK = "M370 186 C404 184 432 204 436 238 C438 254 433 264 424 272 C420 256 410 247 396 245 L378 244 Z"
 BEAK_EDGE = "M396 245 C410 247 420 256 424 272"
 CERE = "M368 186 Q392 182 402 198 Q386 204 378 218 Q370 204 368 186 Z"
+
+# ---------- path flattening and convex clipping ----------
+
+
+def flatten(d, steps=24):
+    toks = re.findall(r"[MLCVQZ]|-?\d+(?:\.\d+)?", d)
+    pts, i, cur, cmd = [], 0, (0, 0), None
+
+    def num():
+        nonlocal i
+        v = float(toks[i])
+        i += 1
+        return v
+
+    while i < len(toks):
+        if toks[i] in "MLCVQZ":
+            cmd = toks[i]
+            i += 1
+            if cmd == "Z":
+                continue
+        if cmd in "ML":
+            cur = (num(), num())
+            pts.append(cur)
+        elif cmd == "V":
+            cur = (cur[0], num())
+            pts.append(cur)
+        elif cmd == "C":
+            p1, p2, p3 = (num(), num()), (num(), num()), (num(), num())
+            p0 = cur
+            for k in range(1, steps + 1):
+                t = k / steps
+                u = 1 - t
+                pts.append(
+                    tuple(
+                        u**3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t**3 * e
+                        for a, b, c, e in zip(p0, p1, p2, p3)
+                    )
+                )
+            cur = p3
+        elif cmd == "Q":
+            p1, p2 = (num(), num()), (num(), num())
+            p0 = cur
+            for k in range(1, steps + 1):
+                t = k / steps
+                u = 1 - t
+                pts.append(tuple(u * u * a + 2 * u * t * b + t * t * c for a, b, c in zip(p0, p1, p2)))
+            cur = p2
+    return pts
+
+
+def clip(subject, clipper):
+    """Sutherland-Hodgman; clipper must be convex."""
+
+    def area(poly):
+        return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]))
+
+    sign = 1 if area(clipper) > 0 else -1
+
+    def inside(p, a, b):
+        return sign * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) >= 0
+
+    def inter(p, q, a, b):
+        x1, y1, x2, y2, x3, y3, x4, y4 = *p, *q, *a, *b
+        den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4)
+        t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den
+        return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+
+    out = subject
+    for a, b in zip(clipper, clipper[1:] + clipper[:1]):
+        inp, out = out, []
+        if not inp:
+            break
+        s = inp[-1]
+        for e in inp:
+            if inside(e, a, b):
+                if not inside(s, a, b):
+                    out.append(inter(s, e, a, b))
+                out.append(e)
+            elif inside(s, a, b):
+                out.append(inter(s, e, a, b))
+            s = e
+    return out
+
+
+def to_path(pts):
+    return "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in pts) + " Z"
+
+
+_INNER = flatten(INNER)
+HEAD_SHAPE = to_path(clip(flatten(HEAD), _INNER))
+HOOD_SHAPE = to_path(clip(flatten(HOOD), _INNER))
+SHEEN_SHAPE = to_path(clip(flatten(SHEEN), flatten(HEAD_SHAPE)))
 
 # name: (gradient top, middle, bottom, eye ring)
 PALETTES = {
@@ -54,15 +152,14 @@ def defs(colors):
         '<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e6e0da"/></linearGradient>'
         '<linearGradient id="b" x1="0" y1="0" x2="1" y2="1">'
         f'<stop offset="0" stop-color="#3a3f48"/><stop offset="1" stop-color="{INK}"/></linearGradient>'
-        f'<clipPath id="in"><path d="{INNER}"/></clipPath>'
-        f'<clipPath id="head"><path d="{HEAD}"/></clipPath></defs>'
+        "</defs>"
     )
 
 
 def falcon(eye_ring, detail):
     """The falcon head. detail=True adds the sheen, chest bars and eye highlight."""
     extras = (
-        f'<path d="{SHEEN}" fill="#ffffff" opacity="0.10"/>'
+        f'<path d="{SHEEN_SHAPE}" fill="#ffffff" opacity="0.10"/>'
         f'<path d="{CHEST}" stroke="{INK}" stroke-width="9" stroke-linecap="round" fill="none" opacity="0.35"/>'
         if detail
         else ""
@@ -70,8 +167,7 @@ def falcon(eye_ring, detail):
     eye_r, pupil_r = (21, 13) if detail else (27, 16)
     glint = '<circle cx="333" cy="209" r="4.5" fill="#ffffff"/>' if detail else ""
     return (
-        f'<g clip-path="url(#in)"><path d="{HEAD}" fill="url(#w)"/>'
-        f'<g clip-path="url(#head)"><path d="{HOOD}" fill="{INK}"/>{extras}</g></g>'
+        f'<path d="{HEAD_SHAPE}" fill="url(#w)"/><path d="{HOOD_SHAPE}" fill="{INK}"/>{extras}'
         f'<path d="{BEAK}" fill="url(#b)"/>'
         + (f'<path d="{BEAK_EDGE}" stroke="#5b616c" stroke-width="4" fill="none"/>' if detail else "")
         + f'<path d="{CERE}" fill="#ffc23d"/>'

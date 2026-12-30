@@ -50,6 +50,11 @@ falcon logo: keep the shield + falcon-head profile style, and don't copy vendor
 artwork or colors exactly. Tray icons share the logo's shapes but drop fine detail
 (sheen, chest bars, beak edge, eye highlight) and enlarge the eye so they stay legible at small sizes.
 
+Generated SVGs must not use `<clipPath>`, `clip-path`, `<mask>` or filters. KDE Plasma
+renders tray icons with QtSvg, which ignores them, so an icon that looks right in a
+browser draws wrong in the panel. `tools/gen_icons.py` clips shapes in Python instead,
+and `tests/test_icons.py` enforces this.
+
 ## Checks before committing
 
 ```bash
