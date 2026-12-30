@@ -48,7 +48,7 @@ network-specific wording in code, docs or defaults.
 The logo is original and must stay clearly distinct from CrowdStrike's trademarked
 falcon logo: keep the shield + falcon-head profile style, and don't copy vendor
 artwork or colors exactly. Tray icons share the logo's shapes but drop fine detail
-(chest streaks, malar stripe) so they stay legible at small sizes.
+(sheen, chest bars, beak edge, eye highlight) and enlarge the eye so they stay legible at small sizes.
 
 ## Checks before committing
 
