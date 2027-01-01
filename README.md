@@ -16,9 +16,15 @@ community tool and is not affiliated with or supported by CrowdStrike.
 
 Clicking the icon opens a menu. The icon itself never starts or stops anything.
 
-- **Status**: the tray icon is green when the sensor is connected and running, yellow
-  while it's connecting (starting or stopping), gray with a slash when it's stopped, and red with a "!" badge when the service
-  failed or the last start/stop failed. The first menu line says the same.
+- **Status**: the tray icon shows the sensor's state, and the first menu line says
+  the same:
+
+  | Icon | Meaning |
+  |---|---|
+  | Green | Connected: the sensor is running |
+  | Yellow | Connecting: starting or stopping |
+  | Red with a "!" badge | Error: the service failed, or the last start/stop failed |
+  | Gray with a slash | Disconnected: the sensor is stopped |
 - **Start sensor / Stop sensor**: runs `systemctl start|stop falcon-sensor` in the
   background. Stopping can take up to a minute while the sensor shuts down.
 - **Stay on until**: +1h to +4h or Midnight, past the end of today's work hours.
@@ -112,7 +118,7 @@ about 25 MB of memory and negligible CPU.
 ## Uninstall
 
 ```bash
-./uninstall.sh           # remove the tray, autostart entry and polkit rule
+./uninstall.sh           # remove the tray, icons, autostart entry and polkit rule
 ./uninstall.sh --purge   # also remove ~/.config/falcon-tray
 ```
 
@@ -124,10 +130,11 @@ The Falcon sensor itself is left alone.
 bin/falcon-tray                 the tray app (single Python script)
 data/falcon-tray.desktop.in     autostart / app menu entry template
 data/50-falcon-tray.rules.in    polkit rule template
-data/icons/                     tray icons (running, stopped, busy, error)
-tools/gen_icons.py              generates the logo and tray icons
+data/icons/                     tray icons (connected, connecting, error, stopped)
+tools/gen_icons.py              generates the logo, banner and tray icons
 docs/logo.svg                   project logo
-tests/                          pytest suite (schedule logic, GTK stubbed out)
+docs/social-preview.svg, .png   README banner and GitHub social preview
+tests/                          pytest suite (schedule logic and icon checks, GTK stubbed out)
 pyproject.toml, uv.lock         dev tooling for uv (pytest, ruff)
 install.sh, uninstall.sh        per-user install and removal
 AGENTS.md                       notes for AI coding agents working on the repo
@@ -140,9 +147,14 @@ Tests and linting run through [uv](https://docs.astral.sh/uv/). The tests stub o
 so they don't need PyGObject or a desktop session:
 
 ```bash
-uv run pytest        # schedule tests
+uv run pytest        # schedule and icon tests
 uv run ruff check    # lint
 ```
+
+Artwork is generated, so edit `tools/gen_icons.py` rather than the SVGs and run
+`uv run tools/gen_icons.py`. It rewrites the logo, banner and tray icons, and renders
+the banner PNG when `rsvg-convert` is installed. After changing the banner, upload
+`docs/social-preview.png` again under the repo's Settings -> Social preview.
 
 To try a change without reinstalling, quit the running tray from its menu and run
 `./bin/falcon-tray`.

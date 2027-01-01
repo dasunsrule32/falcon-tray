@@ -15,12 +15,13 @@ network-specific wording in code, docs or defaults.
 | Path | Purpose |
 |---|---|
 | `bin/falcon-tray` | The whole app: one Python 3 script, GTK 3 + Ayatana AppIndicator via PyGObject |
-| `data/falcon-tray.desktop.in` | Autostart / app menu entry; `@BINDIR@` is filled in by `install.sh` |
+| `data/falcon-tray.desktop.in` | Autostart / app menu entry; `@BINDIR@` and `@ICON@` are filled in by `install.sh` |
 | `data/50-falcon-tray.rules.in` | polkit rule; `@USER@` is filled in by `install.sh` |
 | `data/icons/` | Tray icons `falcon-tray-{on,off,busy,error}.svg` (green = connected, gray + slash = stopped, yellow = connecting, red + badge = error). Generated, don't hand-edit |
-| `tools/gen_icons.py` | Source of the logo and icon shapes and colors; run `uv run tools/gen_icons.py` after editing |
-| `docs/logo.svg` | Project logo used in the README |
-| `tests/` | pytest suite for the schedule logic; `conftest.py` stubs `gi` so no GTK is needed |
+| `tools/gen_icons.py` | Source of the logo, banner and icon shapes and colors; run `uv run tools/gen_icons.py` after editing |
+| `docs/logo.svg` | Project logo (generated); the banner and app menu entry are built from it |
+| `docs/social-preview.{svg,png}` | README header banner and GitHub social preview (generated). Re-upload the PNG in repo settings after it changes |
+| `tests/` | pytest suite: schedule logic and generated-icon checks; `conftest.py` stubs `gi` so no GTK is needed |
 | `pyproject.toml`, `uv.lock` | Dev tooling only (pytest, ruff) managed by uv; the app has no PyPI dependencies |
 | `install.sh`, `uninstall.sh` | Per-user install and removal (bash) |
 
@@ -64,8 +65,9 @@ bash -n install.sh uninstall.sh
 shellcheck install.sh uninstall.sh      # if available
 ```
 
-Use `uv` for all Python tooling (not bare `pip`). Add or update tests in `tests/test_schedule.py` for any schedule change. GUI behavior
-has no automated tests, so say what you tested by hand.
+Use `uv` for all Python tooling (not bare `pip`). Add or update tests in
+`tests/test_schedule.py` for any schedule change. GUI behavior has no automated tests,
+so say what you tested by hand.
 
 ## Conventions
 

@@ -9,7 +9,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-ARTWORK = sorted((ROOT / "data" / "icons").glob("*.svg")) + [ROOT / "docs" / "logo.svg"]
+ARTWORK = sorted((ROOT / "data" / "icons").glob("*.svg")) + [
+    ROOT / "docs" / "logo.svg",
+    ROOT / "docs" / "social-preview.svg",
+]
 
 
 def test_all_states_present():

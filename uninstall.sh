@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove falcon-tray. The Falcon sensor itself is not touched.
-#   ./uninstall.sh          remove the tray, autostart entry and polkit rule
+#   ./uninstall.sh          remove the tray, icons, autostart entry and polkit rule
 #   ./uninstall.sh --purge  also remove ~/.config/falcon-tray (settings and overrides)
 set -euo pipefail
 

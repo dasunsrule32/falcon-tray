@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate docs/logo.svg and the tray icons in data/icons/.
+"""Generate docs/logo.svg, the README / social preview banner and the tray icons.
 
 Run from the repo root:  uv run tools/gen_icons.py
 Edit the shapes or colors here, not the generated SVGs.
@@ -16,6 +16,8 @@ shapes are clipped here, in Python, and written out as plain polygons.
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -212,6 +214,24 @@ def tray_icon(palette, extra=""):
 """
 
 
+BANNER_FONT = "Noto Sans, DejaVu Sans, sans-serif"
+
+
+def banner():
+    """1280x640 banner: README header and GitHub social preview."""
+    art = logo().split("\n", 2)[2].rsplit("</svg>", 1)[0]  # drop the <svg> and <title> lines
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#1b1e24"/><stop offset="1" stop-color="#0d2a18"/></linearGradient></defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <g transform="translate(110 120) scale(0.78125)">{art}</g>
+  <text x="580" y="300" font-family="{BANNER_FONT}" font-size="96" font-weight="700" fill="#ffffff">Falcon Tray</text>
+  <text x="584" y="370" font-family="{BANNER_FONT}" font-size="34" fill="#c9d1d9">Tray menu for the CrowdStrike Falcon</text>
+  <text x="584" y="418" font-family="{BANNER_FONT}" font-size="34" fill="#c9d1d9">sensor on Linux, with work hours</text>
+</svg>
+"""
+
+
 def main():
     (ROOT / "docs" / "logo.svg").write_text(logo())
     icons = ROOT / "data" / "icons"
@@ -223,7 +243,16 @@ def main():
         "falcon-tray-error": tray_icon("red", BADGE),
     }.items():
         (icons / f"{name}.svg").write_text(svg)
-    print(f"wrote docs/logo.svg and 4 icons in {icons.relative_to(ROOT)}")
+    docs = ROOT / "docs"
+    (docs / "social-preview.svg").write_text(banner())
+    if shutil.which("rsvg-convert"):
+        subprocess.run(
+            ["rsvg-convert", str(docs / "social-preview.svg"), "-o", str(docs / "social-preview.png")], check=True
+        )
+        png = "rendered docs/social-preview.png"
+    else:
+        png = "rsvg-convert not found, docs/social-preview.png not re-rendered"
+    print(f"wrote docs/logo.svg, docs/social-preview.svg and 4 icons in {icons.relative_to(ROOT)}; {png}")
 
 
 if __name__ == "__main__":
